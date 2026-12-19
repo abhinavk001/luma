@@ -30,13 +30,6 @@ Each team member uses one CLI to:
 | Push model | **Branch + Pull Request by default**, never a direct push to `main` | Registry content is effectively code that agents execute. It needs review. |
 | Config | Global: `~/.config/luma/config.yaml`. Per-workspace: `luma.yaml` (manifest) + `luma.lock` | Same idea as package.json + lockfile. |
 
-### Clarify first: what is "agent.md"?
-There are two different conventions, and the CLI should be explicit about which it supports:
-- **Subagent definitions**, e.g. `.claude/agents/<name>.md` (frontmatter: `name`, `description`, `tools`, ...). These fit the registry model naturally, since there are many per workspace.
-- **`AGENTS.md`**, the repo-level instructions file (one per project). This is a poor fit for "pull by name". If it's needed, support it as a *template* (`luma pull template/agents-md --to ./AGENTS.md`).
-
-The plan below assumes **subagent definitions**, with templates as an optional extension.
-
 ---
 
 ## 3. Registry repository layout (convention)
