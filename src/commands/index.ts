@@ -1,51 +1,23 @@
 import type { Command } from 'commander';
 import { NotImplementedError } from '../util/errors.js';
+import { registerBrowseCommands } from './browse.js';
+import { registerDoctorCommand } from './doctor.js';
+import { registerPullCommand } from './pull.js';
+import { registerRegistryCommands } from './registry.js';
 
-/** Registers every command from PLAN.md §5. Each is a stub until its phase lands. */
+/** Registers every command from PLAN.md §5. Later phases are stubs until they land. */
 export function registerCommands(program: Command): void {
+  // Phase 1
+  registerRegistryCommands(program);
+  registerDoctorCommand(program);
+  registerBrowseCommands(program);
+  registerPullCommand(program);
+
   const stub = (name: string, phase: string) => () => {
     throw new NotImplementedError(name, phase);
   };
 
-  const registry = program.command('registry').description('Manage configured registries');
-  registry
-    .command('add <name> <git-url>')
-    .description('Add a registry')
-    .option('--branch <branch>', 'branch to read from', 'main')
-    .option('--default', 'make it the default registry')
-    .action(stub('registry add', 'Phase 1'));
-  registry.command('list').description('List registries').action(stub('registry list', 'Phase 1'));
-  registry
-    .command('remove <name>')
-    .description('Remove a registry')
-    .action(stub('registry remove', 'Phase 1'));
-
-  program
-    .command('doctor')
-    .description('Check git, auth and cache health')
-    .action(stub('doctor', 'Phase 1'));
-  program
-    .command('list')
-    .description('List skills and agents in the registry')
-    .option('--type <type>', 'skill or agent')
-    .option('--registry <name>', 'registry to use')
-    .action(stub('list', 'Phase 1'));
-  program
-    .command('search <query>')
-    .description('Search by name, description or tag')
-    .action(stub('search', 'Phase 1'));
-  program
-    .command('show <name>')
-    .description('Show details for one item')
-    .action(stub('show', 'Phase 1'));
-  program
-    .command('pull <name>')
-    .description('Install a skill or agent into this workspace (name or name@ref)')
-    .option('--to <path>', 'install path')
-    .option('--global', 'install into the user-level directory')
-    .option('--force', 'overwrite local changes')
-    .action(stub('pull', 'Phase 1'));
-
+  // Phase 2
   program
     .command('install')
     .description('Install everything listed in luma.yaml')
@@ -67,6 +39,7 @@ export function registerCommands(program: Command): void {
     .description('Remove an installed item')
     .action(stub('remove', 'Phase 2'));
 
+  // Phase 3
   program
     .command('new <type> <name>')
     .description('Scaffold a new skill or agent')

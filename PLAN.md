@@ -202,15 +202,15 @@ Each phase ends with something usable. Check boxes as you go.
 - [x] package.json scripts: `build` (tsup), `dev` (`tsx src/cli.ts`), `test` (vitest), `lint`, `typecheck` (`tsc --noEmit`). CI on GitHub Actions with a matrix for macOS, Linux and Windows.
 - [ ] Create a **sample registry repo** with 2 skills + 2 agents for manual testing. (Local fixture done in `test/fixtures/registry`; a real hosted repo is still to do.)
 
-### Phase 1: MVP: configure, list, pull (2–3 days)
-- [x] `src/gitx`: run `git` via `execa` with a timeout, capture stderr, map common failures (auth, not found) to a typed `LumaError` with a hint. Set `GIT_TERMINAL_PROMPT=0` for non-interactive commands so they fail fast instead of hanging.
-- [ ] `luma registry add/list/remove`: write `~/.config/luma/config.yaml`. On add, do a test `git ls-remote` to check auth.
-- [ ] Cache: partial clone into `~/.cache/luma/<name>`, `fetch` + reset on each use (with `--offline` to skip).
-- [ ] `src/item`: define `SkillFrontmatter` / `AgentFrontmatter` as `zod` schemas, glob `skills/*/SKILL.md` and `agents/*.md` with `fast-glob`, parse with `gray-matter`, build the index.
-- [ ] `luma list`, `luma search`, `luma show`.
-- [ ] `luma pull <name> [--to] [--global]`: copy files from the cache into the target, refusing to overwrite unless `--force`.
-- [ ] `luma doctor`.
-- [ ] **Tests** (vitest): unit tests for parsing and validation. Integration tests against a local bare repo (`git init --bare` in `fs.mkdtemp`, `file://` URL) that run the built CLI end to end. No network needed.
+### Phase 1: MVP: configure, list, pull ✅ done
+- [x] `src/gitx`: run `git` via `execa` with a timeout, capture stderr, map common failures (auth, not found, missing branch) to a typed `LumaError` with a hint. Set `GIT_TERMINAL_PROMPT=0` so commands fail fast instead of hanging.
+- [x] `luma registry add/list/remove/set-default`: write `~/.config/luma/config.yaml`. On add, `git ls-remote` checks auth and the branch before anything is saved. The first registry becomes the default.
+- [x] Cache: partial (`--filter=blob:none`) + sparse (`skills/`, `agents/`) clone into the cache dir, made in a temp dir and renamed so a failed clone leaves nothing behind. `fetch` + `reset --hard` on each use; `--offline` / `LUMA_OFFLINE=1` skips the fetch. A changed registry URL triggers a fresh clone.
+- [x] `src/registry/scan.ts`: zod schemas for skill and agent frontmatter, glob `skills/*/` and `agents/*.md`, parse with `gray-matter`. Invalid entries (no SKILL.md, bad YAML, name mismatch, not kebab-case) are skipped and reported, never fatal.
+- [x] `luma list [--type] [--tag] [--json]`, `luma search <words...>`, `luma show <name> [--json]`. Names can be qualified as `skill/x` or `agent/x` when both exist; typos get "Did you mean" suggestions.
+- [x] `luma pull <names...> [--to <dir>] [--global] [--force]`: checks every item first, refuses to overwrite local changes unless `--force`, removes stale files on replace, keeps scripts executable. `name@ref` gives a "Phase 2" error.
+- [x] `luma doctor`: git version (≥ 2.27), config, access to each registry, cache state.
+- [x] **Tests** (vitest, 61 tests): unit tests for config, scan, name lookup and install; an end-to-end test that runs the CLI from source in a sandbox (own HOME, config and cache) against a temp bare repo. No network needed.
 - ✅ *Done when:* a teammate can configure the registry and pull a skill into `.claude/skills/`.
 
 ### Phase 2: Lockfile, status, update (2 days)

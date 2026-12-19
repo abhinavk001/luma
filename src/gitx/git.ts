@@ -46,6 +46,13 @@ function toLumaError(args: string[], err: unknown): LumaError {
       'Make sure plain `git clone <url>` works for you (SSH key, credential helper or `gh auth login`).',
     );
   }
+  const missingBranch = /remote branch (\S+) not found/i.exec(stderr);
+  if (missingBranch) {
+    return new LumaError(
+      `${cmd} failed: branch '${missingBranch[1]}' does not exist in the repository.`,
+      'Check the branch name (registry add --branch <name>).',
+    );
+  }
   if (/repository .* not found|does not appear to be a git repository/i.test(stderr)) {
     return new LumaError(`${cmd} failed: repository not found.`, 'Check the registry URL.');
   }
