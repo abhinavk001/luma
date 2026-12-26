@@ -132,6 +132,31 @@ describe('Phase 1 end to end', () => {
     expect(both.exitCode).toBe(1);
   });
 
+  it('installs an agent for several tools with --target', async () => {
+    const result = await sb.run('pull', 'test-runner', '--target', 'claude,bob');
+    expect(result.exitCode).toBe(0);
+    const bob = await readFile(ws('.bob/agents/test-runner.md'), 'utf8');
+    expect(bob).toContain('groups:\n  - execute\n  - read\n');
+    // Both folders exist now, so both tools are detected.
+    const detected = await sb.run('pull', 'code-review');
+    expect(detected.stdout).toContain('Tools found in this project: claude, bob');
+    expect(await exists(ws('.bob/skills/code-review/SKILL.md'))).toBe(true);
+  });
+
+  it('writes nothing for a tool that cannot keep the limits', async () => {
+    const result = await sb.run('pull', 'security-auditor', '--target', 'codex');
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Skipped agent 'security-auditor' for codex");
+    expect(result.stderr).toContain('allowAllTools');
+    expect(await exists(ws('.codex'))).toBe(false);
+  });
+
+  it('rejects an unknown tool', async () => {
+    const result = await sb.run('pull', 'code-review', '--target', 'nope');
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Unknown target 'nope'");
+  });
+
   it('explains that version pins come later', async () => {
     const result = await sb.run('pull', 'pdf-extract@v1');
     expect(result.exitCode).toBe(1);

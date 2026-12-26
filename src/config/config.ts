@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import YAML from 'yaml';
 import { z } from 'zod';
+import { targetOverride } from '../targets/table.js';
 import { LumaError } from '../util/errors.js';
 import { configFile } from './paths.js';
 
@@ -13,6 +14,10 @@ const registryConfig = z.object({
 const lumaConfig = z.object({
   defaultRegistry: z.string().optional(),
   registries: z.record(z.string(), registryConfig).default({}),
+  /** Agent tools to install for when neither --target nor luma.yaml says. */
+  defaultTargets: z.array(z.string()).optional(),
+  /** Changes to built-in targets, and extra ones. */
+  targets: z.record(z.string(), targetOverride).optional(),
 });
 
 export type RegistryConfig = z.infer<typeof registryConfig>;

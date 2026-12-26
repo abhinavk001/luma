@@ -4,12 +4,25 @@ import path from 'node:path';
 import fg from 'fast-glob';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { scanRegistry, type RegistryItem } from '../src/registry/scan.js';
-import { destinationFor, planInstall, writeInstall } from '../src/workspace/install.js';
+import {
+  allTargets,
+  destinationFor as destFor,
+  type InstallLocation,
+} from '../src/targets/index.js';
+import { planInstalls, writeInstall } from '../src/workspace/install.js';
 import { FIXTURE_REGISTRY } from './helpers/registry.js';
 
 const { items } = await scanRegistry(FIXTURE_REGISTRY);
 const skill = items.find((i) => i.name === 'pdf-extract')!;
 const agent = items.find((i) => i.name === 'test-runner')!;
+
+const targets = allTargets();
+const claude = targets.get('claude')!;
+const pick = (...ids: string[]) => ids.map((id) => targets.get(id)!);
+const destinationFor = (item: RegistryItem, location: InstallLocation) =>
+  destFor(item, claude, location);
+const planInstall = async (item: RegistryItem, root: string, location: InstallLocation) =>
+  (await planInstalls([item], root, [claude], location)).plans[0]!;
 
 describe('destinationFor', () => {
   const cwd = path.resolve('/work/project');
@@ -115,5 +128,61 @@ describe('planInstall / writeInstall', () => {
     } finally {
       await rm(src, { recursive: true, force: true });
     }
+  });
+
+  it('writes each tool its own copy, in its own folder and format', async () => {
+    const { plans, skipped } = await planInstalls(
+      [agent, skill],
+      FIXTURE_REGISTRY,
+      pick('claude', 'bob', 'copilot'),
+      { cwd },
+    );
+    expect(skipped).toEqual([]);
+    expect(plans.map((p) => path.relative(cwd, p.dest).split(path.sep).join('/'))).toEqual([
+      '.claude/agents/test-runner.md',
+      '.bob/agents/test-runner.md',
+      '.github/agents/test-runner.agent.md',
+      '.claude/skills/pdf-extract',
+      '.bob/skills/pdf-extract',
+      '.github/skills/pdf-extract',
+    ]);
+    for (const plan of plans) await writeInstall(plan, FIXTURE_REGISTRY);
+    const again = await planInstalls([agent, skill], FIXTURE_REGISTRY, pick('bob'), { cwd });
+    expect(again.plans.map((p) => p.state)).toEqual(['unchanged', 'unchanged']);
+  });
+
+  it('writes a folder shared by several tools once', async () => {
+    const shared = allTargets({ gemini: { skills: '.agents/skills' } });
+    const { plans } = await planInstalls(
+      [skill],
+      FIXTURE_REGISTRY,
+      [shared.get('codex')!, shared.get('gemini')!],
+      { cwd },
+    );
+    expect(plans.map((p) => p.targets)).toEqual([['codex', 'gemini']]);
+  });
+
+  it('skips a tool that cannot keep the limits, and still plans the others', async () => {
+    const { plans, skipped } = await planInstalls(
+      [agent],
+      FIXTURE_REGISTRY,
+      pick('claude', 'codex'),
+      { cwd },
+    );
+    expect(plans.map((p) => p.targets)).toEqual([['claude']]);
+    expect(skipped.map((s) => s.target)).toEqual(['codex']);
+  });
+
+  it('refuses --to for an agent with several tools', async () => {
+    await expect(
+      planInstalls([agent], FIXTURE_REGISTRY, pick('claude', 'bob'), { cwd, to: 'x' }),
+    ).rejects.toThrow(/single target/);
+  });
+
+  it('refuses to write two agents to the same file', async () => {
+    const other = items.find((i) => i.name === 'security-auditor')!;
+    await expect(
+      planInstalls([agent, other], FIXTURE_REGISTRY, [claude], { cwd, to: 'one.md' }),
+    ).rejects.toThrow(/would both be written/);
   });
 });

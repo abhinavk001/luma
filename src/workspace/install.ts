@@ -1,63 +1,102 @@
-import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
-import os from 'node:os';
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import fg from 'fast-glob';
+import matter from 'gray-matter';
 import type { RegistryItem } from '../registry/scan.js';
-
-export interface InstallTarget {
-  /**
-   * Parent directory to install into: skills go to `<to>/<name>/`, agents to `<to>/<name>.md`.
-   * For an agent, a path ending in `.md` is used as the file path itself.
-   */
-  to?: string;
-  /** Install into the user-level `~/.claude` instead of the workspace. */
-  global?: boolean;
-  /** Workspace root; defaults to the current directory. */
-  cwd?: string;
-}
-
-/** Where an item goes. Defaults follow Claude Code: `.claude/skills/<name>/`, `.claude/agents/<name>.md`. */
-export function destinationFor(item: RegistryItem, target: InstallTarget = {}): string {
-  const cwd = target.cwd ?? process.cwd();
-  if (target.to) {
-    const to = path.resolve(cwd, target.to);
-    if (item.type === 'agent' && to.toLowerCase().endsWith('.md')) return to;
-    return path.join(to, item.type === 'skill' ? item.name : `${item.name}.md`);
-  }
-  const base = path.join(target.global ? os.homedir() : cwd, '.claude');
-  return item.type === 'skill'
-    ? path.join(base, 'skills', item.name)
-    : path.join(base, 'agents', `${item.name}.md`);
-}
+import {
+  type AgentSource,
+  convertAgent,
+  destinationFor,
+  type InstallLocation,
+  type Target,
+} from '../targets/index.js';
+import { LumaError } from '../util/errors.js';
 
 export type InstallState = 'new' | 'unchanged' | 'differs';
 
+/** One place an item will be written. */
 export interface InstallPlan {
   item: RegistryItem;
+  /** Targets served by this copy. Several when they share a folder. */
+  targets: string[];
   dest: string;
+  /** Rendered file for an agent; skills are copied as they are. */
+  content?: Buffer;
   state: InstallState;
+  warnings: string[];
 }
 
-/** Works out what installing `item` would do, without writing anything. */
-export async function planInstall(
-  item: RegistryItem,
+/** An item that can't be installed for a target, and why. */
+export interface SkippedInstall {
+  item: RegistryItem;
+  target: string;
+  reason: string;
+  hint?: string;
+}
+
+/** Works out what installing `items` for `targets` would do, without writing anything. */
+export async function planInstalls(
+  items: RegistryItem[],
   registryRoot: string,
-  target: InstallTarget = {},
-): Promise<InstallPlan> {
-  const dest = destinationFor(item, target);
-  const existing = await readInstalled(item, dest);
-  if (!existing) return { item, dest, state: 'new' };
-  const incoming = await readSource(item, registryRoot);
-  return { item, dest, state: sameFiles(existing, incoming) ? 'unchanged' : 'differs' };
+  targets: Target[],
+  location: InstallLocation = {},
+): Promise<{ plans: InstallPlan[]; skipped: SkippedInstall[] }> {
+  const byDest = new Map<string, InstallPlan>();
+  const skipped: SkippedInstall[] = [];
+
+  for (const item of new Set(items)) {
+    if (item.type === 'agent' && location.to && targets.length > 1) {
+      throw new LumaError(
+        `--to needs a single target for agents, because each tool has its own format.`,
+        `Pick one with --target: ${targets.map((t) => t.id).join(', ')}`,
+      );
+    }
+    const source = item.type === 'agent' ? await readAgent(item, registryRoot) : undefined;
+
+    for (const target of targets) {
+      const dest = destinationFor(item, target, location);
+      if (!dest) {
+        skipped.push({ item, target: target.id, reason: `it has no folder set for ${item.type}s` });
+        continue;
+      }
+      let content: Buffer | undefined;
+      let warnings: string[] = [];
+      if (source) {
+        const result = convertAgent(source, target.agentFormat, target.id);
+        if (!result.ok) {
+          skipped.push({ item, target: target.id, reason: result.reason, hint: result.hint });
+          continue;
+        }
+        content = Buffer.from(result.content);
+        warnings = result.warnings;
+      }
+
+      const shared = byDest.get(dest);
+      if (shared) {
+        const same = shared.item === item && (!content || shared.content?.equals(content));
+        if (!same) {
+          throw new LumaError(
+            `${shared.item.type} '${shared.item.name}' (${shared.targets.join(', ')}) and ${item.type} '${item.name}' (${target.id}) would both be written to ${dest}.`,
+            'Install them separately, or to different folders.',
+          );
+        }
+        shared.targets.push(target.id);
+        continue;
+      }
+      const state = await stateOf(item, registryRoot, dest, content);
+      byDest.set(dest, { item, targets: [target.id], dest, content, state, warnings });
+    }
+  }
+  return { plans: [...byDest.values()], skipped };
 }
 
 /** Writes the item to `plan.dest`, replacing whatever is there (stale files are removed). */
 export async function writeInstall(plan: InstallPlan, registryRoot: string): Promise<void> {
-  const { item, dest } = plan;
+  const { item, dest, content } = plan;
   await rm(dest, { recursive: true, force: true });
-  if (item.type === 'agent') {
+  if (content) {
     await mkdir(path.dirname(dest), { recursive: true });
-    await copyFile(path.join(registryRoot, item.files[0]!), dest);
+    await writeFile(dest, content);
     return;
   }
   for (const file of item.files) {
@@ -68,11 +107,31 @@ export async function writeInstall(plan: InstallPlan, registryRoot: string): Pro
   }
 }
 
+async function readAgent(item: RegistryItem, root: string): Promise<AgentSource> {
+  const raw = await readFile(path.join(root, item.path), 'utf8');
+  return { raw, frontmatter: item.frontmatter, body: matter(raw, {}).content };
+}
+
+async function stateOf(
+  item: RegistryItem,
+  root: string,
+  dest: string,
+  content: Buffer | undefined,
+): Promise<InstallState> {
+  const info = await stat(dest).catch(() => undefined);
+  if (!info) return 'new';
+  if (content) {
+    const same = info.isFile() && (await readFile(dest)).equals(content);
+    return same ? 'unchanged' : 'differs';
+  }
+  if (!info.isDirectory()) return 'differs';
+  return sameFiles(await readFolder(dest), await readSource(item, root)) ? 'unchanged' : 'differs';
+}
+
 type FileMap = Map<string, Buffer>;
 
-function relativeToItem(item: RegistryItem, file: string): string {
-  return item.type === 'skill' ? file.slice(item.path.length + 1) : path.posix.basename(file);
-}
+const relativeToItem = (item: RegistryItem, file: string): string =>
+  file.slice(item.path.length + 1);
 
 async function readSource(item: RegistryItem, root: string): Promise<FileMap> {
   const map: FileMap = new Map();
@@ -82,18 +141,10 @@ async function readSource(item: RegistryItem, root: string): Promise<FileMap> {
   return map;
 }
 
-/** Reads what is installed at `dest`, or undefined if nothing is. A wrong kind (file vs dir) reads as empty. */
-async function readInstalled(item: RegistryItem, dest: string): Promise<FileMap | undefined> {
-  const info = await stat(dest).catch(() => undefined);
-  if (!info) return undefined;
+async function readFolder(dir: string): Promise<FileMap> {
   const map: FileMap = new Map();
-  if (item.type === 'agent') {
-    if (info.isFile()) map.set(path.posix.basename(item.path), await readFile(dest));
-    return map;
-  }
-  if (!info.isDirectory()) return map;
-  for (const rel of await fg('**/*', { cwd: dest, dot: true, onlyFiles: true })) {
-    map.set(rel, await readFile(path.join(dest, rel)));
+  for (const rel of await fg('**/*', { cwd: dir, dot: true, onlyFiles: true })) {
+    map.set(rel, await readFile(path.join(dir, rel)));
   }
   return map;
 }

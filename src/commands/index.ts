@@ -52,7 +52,6 @@ export function registerCommands(program: Command): void {
     .command('push <path>')
     .description('Propose a skill or agent to the registry as a pull request')
     .option('-m, --message <msg>', 'commit message')
-    .option('--no-pr', 'push the branch without opening a PR')
     .option('--draft', 'open the PR as a draft')
     .action(stub('push', 'Phase 3'));
 }

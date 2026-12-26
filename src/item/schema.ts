@@ -13,6 +13,8 @@ const metadata = z
     version: z.string().optional(),
     tags: z.array(z.string()).optional(),
     owner: z.string().optional(),
+    /** Per-tool values for converted agents, e.g. `targets: { bob: { modelTier: fast } }`. */
+    targets: z.record(z.string(), z.looseObject({})).optional(),
   })
   .optional();
 
