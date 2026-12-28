@@ -5,6 +5,8 @@ import { type ScanResult, scanRegistry } from './scan.js';
 export * from './cache.js';
 export * from './find.js';
 export * from './scan.js';
+export * from './session.js';
+export * from './url.js';
 
 export interface OpenedRegistry extends ScanResult {
   registry: NamedRegistry;

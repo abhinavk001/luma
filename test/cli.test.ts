@@ -24,10 +24,10 @@ describe('luma CLI basics', () => {
   });
 
   it('reports unimplemented commands with exit code 2', async () => {
-    const result = await sb.run('status');
+    const result = await sb.run('validate');
     expect(result.exitCode).toBe(2);
-    expect(result.stderr).toContain("'status' is not implemented yet");
-    expect(result.stderr).toContain('Phase 2');
+    expect(result.stderr).toContain("'validate' is not implemented yet");
+    expect(result.stderr).toContain('Phase 3');
   });
 
   it('explains what to do when no registry is configured', async () => {

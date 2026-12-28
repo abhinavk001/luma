@@ -29,7 +29,7 @@ export async function selectTargets(
   if (opts.target?.length) return chosen(opts.target, '--target');
   if (!opts.global) {
     const manifest = await loadManifest(cwd);
-    if (manifest?.targets?.length) return chosen(manifest.targets, 'luma.yaml');
+    if (manifest?.data.targets?.length) return chosen(manifest.data.targets, 'luma.yaml');
   }
   if (config.defaultTargets?.length) return chosen(config.defaultTargets, 'the global config');
 

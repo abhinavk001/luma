@@ -5,6 +5,12 @@ import type { AgentFormat } from './table.js';
 
 type Fields = Record<string, unknown>;
 
+/**
+ * Version of the conversion's output, stored in luma.lock with every converted agent.
+ * Raise it whenever the same agent would come out differently; test/convert.test.ts checks.
+ */
+export const CONVERTER_VERSION = 1;
+
 export interface AgentSource {
   /** The registry file, byte for byte. */
   raw: string;

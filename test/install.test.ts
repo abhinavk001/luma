@@ -4,12 +4,14 @@ import path from 'node:path';
 import fg from 'fast-glob';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { scanRegistry, type RegistryItem } from '../src/registry/scan.js';
+import { loadSource } from '../src/registry/session.js';
 import {
   allTargets,
   destinationFor as destFor,
   type InstallLocation,
 } from '../src/targets/index.js';
-import { planInstalls, writeInstall } from '../src/workspace/install.js';
+import type { Target } from '../src/targets/index.js';
+import { planInstalls as plan, writeInstall } from '../src/workspace/install.js';
 import { FIXTURE_REGISTRY } from './helpers/registry.js';
 
 const { items } = await scanRegistry(FIXTURE_REGISTRY);
@@ -21,6 +23,12 @@ const claude = targets.get('claude')!;
 const pick = (...ids: string[]) => ids.map((id) => targets.get(id)!);
 const destinationFor = (item: RegistryItem, location: InstallLocation) =>
   destFor(item, claude, location);
+const planInstalls = async (
+  list: RegistryItem[],
+  root: string,
+  tools: Target[],
+  location: InstallLocation,
+) => plan(await Promise.all(list.map((i) => loadSource(i, root, 'abc'))), tools, location);
 const planInstall = async (item: RegistryItem, root: string, location: InstallLocation) =>
   (await planInstalls([item], root, [claude], location)).plans[0]!;
 
@@ -63,7 +71,7 @@ describe('planInstall / writeInstall', () => {
 
   const install = async (item: RegistryItem) => {
     const plan = await planInstall(item, FIXTURE_REGISTRY, { cwd });
-    await writeInstall(plan, FIXTURE_REGISTRY);
+    await writeInstall(plan);
     return plan;
   };
 
@@ -122,7 +130,7 @@ describe('planInstall / writeInstall', () => {
       await writeFile(path.join(src, 'skills/run/scripts/go.sh'), '#!/bin/sh\necho hi\n');
       await chmod(path.join(src, 'skills/run/scripts/go.sh'), 0o755);
       const runSkill = (await scanRegistry(src)).items[0]!;
-      await writeInstall(await planInstall(runSkill, src, { cwd }), src);
+      await writeInstall(await planInstall(runSkill, src, { cwd }));
       const mode = (await stat(path.join(cwd, '.claude/skills/run/scripts/go.sh'))).mode;
       expect(mode & 0o111).not.toBe(0);
     } finally {
@@ -146,7 +154,7 @@ describe('planInstall / writeInstall', () => {
       '.bob/skills/pdf-extract',
       '.github/skills/pdf-extract',
     ]);
-    for (const plan of plans) await writeInstall(plan, FIXTURE_REGISTRY);
+    for (const plan of plans) await writeInstall(plan);
     const again = await planInstalls([agent, skill], FIXTURE_REGISTRY, pick('bob'), { cwd });
     expect(again.plans.map((p) => p.state)).toEqual(['unchanged', 'unchanged']);
   });

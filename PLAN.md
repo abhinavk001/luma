@@ -87,26 +87,45 @@ commitFiles: true         # false = gitignore installed files, run `luma install
 skills:
   - pdf-extract
   - code-review@v1.2.0    # optional pin to a tag / branch / sha
+  - name: report-writer   # settings for one item
+    to: tools/skills      # folder to install into, inside the project
 agents:
-  - test-runner
+  - name: test-runner
+    targets: [claude]     # instead of the project's targets
 ```
 
 `luma.lock` (generated, always commit it)
 ```yaml
+version: 1
+registries:                  # where each registry is, without credentials
+  team:
+    url: git@github.com:acme/agent-registry.git
+    branch: main
 items:
   - type: agent
     name: test-runner
     registry: team
     path: agents/test-runner.md
     commit: 3f9c2e1...
-    installs:                # one entry per place it was written
-      - target: claude
+    installs:                # one entry per copy
+      - targets: [claude]    # several when tools share a folder
         path: .claude/agents/test-runner.md
-        hash: sha256:ab12... # hash of the file as written, used to detect local edits
-      - target: bob
+        hash: sha256:ab12... # hash of the copy as written, used to detect local edits
+      - targets: [bob]
         path: .bob/agents/test-runner.md
         hash: sha256:cd34...
+        converter: 1         # version of luma's agent conversion that made it
+    skipped:                 # tools that can't keep the agent's limits
+      - target: codex
+        reason: ...
 ```
+
+- **Registry URL.** If the registry isn't configured on a machine, luma prints the `luma registry add` command to run. It never connects to a URL from a cloned project by itself, and it refuses a registry of the same name with a different URL.
+- **`converter`** goes up whenever conversion output changes. A newer luma updates the lock on `install`; an older one asks for an upgrade; `--frozen` fails.
+- **Skips** are recorded, so `install` succeeds with a warning and `--frozen` accepts them. An agent that fits no target is an error. An update that would turn an installed copy into a skip is refused.
+- **Paths stay inside the project** (also through symlinks) and out of `.git`. `pull --to` outside the project works, but is not tracked.
+- **`--global` pulls** are recorded in `global.lock`, next to `config.yaml`. There is no global manifest.
+- **What this clone has installed** is kept in `.git/luma/state.json`. With `commitFiles: false`, a teammate's update changes the lock but not your copy, and this is how luma tells an old copy from an edited one.
 
 ### Targets (agent tools)
 
@@ -152,7 +171,7 @@ Checked against each vendor's docs in December 2026. Cursor's docs now redirect 
 With `commitFiles: false`, luma offers to add git hooks (`post-merge` and `post-checkout`) to the clone, so files come back by themselves after pulling or switching branches.
 
 - Git doesn't share hooks, so each clone needs them once. `luma init` and `luma install` ask; `luma hooks add` / `luma hooks remove` do it directly.
-- The hook installs what `luma.lock` says, from the local cache when possible. It never overwrites local edits and never makes a git command fail.
+- The hook installs what `luma.lock` says, from the local cache when possible. It never overwrites local edits, never changes `luma.yaml`, `luma.lock` or `.gitignore`, and never makes a git command fail.
 - Existing hooks and `core.hooksPath` (husky and similar) are respected: luma prints the line to add instead of replacing anything.
 
 ### `luma init`
@@ -191,7 +210,7 @@ luma show <name>                # frontmatter, file list, last commit, author
 luma init [--target x,y] [--commit | --gitignore] [--yes]   # create luma.yaml
 luma pull <name>[@ref] [--target x,y] [--to path] [--global] [--force]   # install + record in lock + manifest
 luma hooks add | remove         # run luma install automatically after git pull / switch
-luma install [--frozen]         # install everything in luma.yaml; --frozen (CI) fails if the lock doesn't match
+luma install [--frozen]         # install everything in luma.yaml; --frozen never changes the lock and fails if it doesn't match
 luma status                     # per item: up-to-date | outdated | locally-modified | missing
 luma diff <name>                # local vs locked vs remote HEAD
 luma update [name] [--all]      # move to latest, refuse to overwrite local edits without --force
@@ -304,16 +323,16 @@ Each phase ends with something usable. Check boxes as you go.
 - [x] Tests: expected output per converter, target selection order, multi-target pulls, and a read-only agent that must not gain access.
 - ✅ *Done when:* `luma pull test-runner --target claude,bob` writes a valid agent file for each tool.
 
-### Phase 2: Lockfile, status, update (3 days)
-- [ ] `luma init`: registry, targets and the commit-or-gitignore question with its tip (§4), saved to `luma.yaml`; flags and defaults when there is no terminal.
-- [ ] `commitFiles: false`: maintain the marked `.gitignore` block on pull, install, update and remove; print `git rm --cached` for files already tracked.
-- [ ] `luma hooks add/remove` (§4), offered by `init` and `install`. Test merge pulls, rebase pulls, branch switches, existing hooks and being offline.
-- [ ] `luma install --frozen` for CI: install exactly what `luma.lock` says, and fail if it doesn't match `luma.yaml`.
-- [ ] Write `luma.lock` on pull (commit SHA, plus target, path and hash for every installed copy; sha256 via `node:crypto`, with sorted paths and normalized line endings so Windows checkouts don't show false "modified").
-- [ ] Add to `luma.yaml` on pull, and implement `luma install` from the manifest.
-- [ ] `name@ref` resolution (tag/branch/sha → commit), using `git show <sha>:<path>` / `git archive` to extract at a given commit.
-- [ ] `luma status`: compare local hash vs lock vs remote HEAD, for every installed copy.
-- [ ] `luma diff`, `luma update`, `luma remove`.
+### Phase 2: Lockfile, status, update ✅ done
+- [x] `luma init`: registry, targets and the commit-or-gitignore question with its tip (§4), saved to `luma.yaml`; flags and defaults when there is no terminal.
+- [x] `commitFiles: false`: maintain the marked `.gitignore` block on pull, install, update and remove; print `git rm --cached` for files already tracked.
+- [x] `luma hooks add/remove` (§4), offered by `init` and `install`. Test merge pulls, rebase pulls, branch switches, existing hooks and being offline.
+- [x] `luma install --frozen` for CI: install exactly what `luma.lock` says, and fail if it doesn't match `luma.yaml`.
+- [x] Write `luma.lock` on pull (commit SHA, plus target, path and hash for every installed copy; sha256 via `node:crypto`, with sorted paths and normalized line endings so Windows checkouts don't show false "modified").
+- [x] Add to `luma.yaml` on pull, and implement `luma install` from the manifest.
+- [x] `name@ref` resolution (tag/branch/sha → commit), using `git show <sha>:<path>` / `git archive` to extract at a given commit.
+- [x] `luma status`: compare local hash vs lock vs remote HEAD, for every installed copy.
+- [x] `luma diff`, `luma update`, `luma remove`.
 - ✅ *Done when:* `status` correctly reports outdated / modified / missing, and `update` never clobbers local edits silently.
 
 ### Phase 3: Authoring and push (3 days)
@@ -364,3 +383,8 @@ Each phase ends with something usable. Check boxes as you go.
 | 4 | Push policy | **Always a PR.** No `--no-pr` flag. |
 | 5 | Should projects commit the files luma installs? | **Yes by default**, with an opt-in to gitignore them (`commitFiles: false`). `luma init` asks and explains both. |
 | 6 | Which agent tools to support | **Multi-tool from day one**: Claude Code, Codex, Copilot, Cursor, Gemini CLI, OpenCode and IBM Bob. Falls back to `claude`; registry agents use Claude-style frontmatter. |
+| 7 | What if a newer luma converts an agent differently? | The lock stores a converter version per converted copy (§4). |
+| 8 | Are `--global` pulls tracked? | **Yes**, in `global.lock` next to `config.yaml`. |
+| 9 | How are `--to` and one-off `--target` recorded? | Per-item `to` and `targets` in `luma.yaml`. |
+| 10 | Does an agent skipped for a tool fail the install? | **No.** It warns, and the skip is recorded in the lock. |
+| 11 | How does a new teammate find the registry? | The lock stores its URL and branch. luma prints the command to add it, and never adds it by itself. |

@@ -8,6 +8,9 @@ export interface ItemSpec {
   ref?: string;
 }
 
+/** Tag, branch or commit. Checked because it can come from a cloned project's luma.yaml. */
+const REF = /^[A-Za-z0-9_][\w./+-]*$/;
+
 /** Parses `[skill/|agent/]name[@ref]`. */
 export function parseItemSpec(spec: string): ItemSpec {
   let rest = spec.trim();
@@ -17,6 +20,9 @@ export function parseItemSpec(spec: string): ItemSpec {
     ref = rest.slice(at + 1);
     rest = rest.slice(0, at);
     if (!ref) throw new LumaError(`'${spec}' has an empty version after '@'.`);
+    if (!REF.test(ref) || ref.includes('..')) {
+      throw new LumaError(`'${ref}' is not a valid version.`, 'Use a tag, branch or commit.');
+    }
   }
 
   let type: ItemType | undefined;

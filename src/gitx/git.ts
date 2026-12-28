@@ -5,7 +5,27 @@ export interface GitOptions {
   cwd?: string;
   /** Milliseconds before the command is killed. */
   timeout?: number;
+  /** Extra environment variables. */
+  env?: Record<string, string>;
 }
+
+/**
+ * Variables git sets for its hooks. If luma runs inside one, they would point commands meant
+ * for the registry cache (including `reset --hard`) at the user's own repository.
+ */
+const REPO_ENV = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_IMPLICIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_INDEX_FILE',
+  'GIT_PREFIX',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_NAMESPACE',
+  'GIT_SHALLOW_FILE',
+];
+const cleanEnv = Object.fromEntries(REPO_ENV.map((name) => [name, undefined]));
 
 /**
  * Runs the system `git`, so the user's existing auth (SSH keys, credential helpers,
@@ -16,7 +36,7 @@ export async function git(args: string[], opts: GitOptions = {}): Promise<string
     const result = await execa('git', args, {
       cwd: opts.cwd,
       timeout: opts.timeout ?? 120_000,
-      env: { GIT_TERMINAL_PROMPT: '0' },
+      env: { ...cleanEnv, GIT_TERMINAL_PROMPT: '0', ...opts.env },
     });
     return result.stdout;
   } catch (err) {

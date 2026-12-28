@@ -1,57 +1,115 @@
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import fg from 'fast-glob';
 import matter from 'gray-matter';
-import type { RegistryItem } from '../registry/scan.js';
+import type { ItemType } from '../item/schema.js';
+import type { ItemSource, SourceFile } from '../registry/session.js';
 import {
   type AgentSource,
   convertAgent,
+  CONVERTER_VERSION,
   destinationFor,
   type InstallLocation,
   type Target,
 } from '../targets/index.js';
 import { LumaError } from '../util/errors.js';
+import { hashFiles, hashPath } from './hash.js';
 
-export type InstallState = 'new' | 'unchanged' | 'differs';
+/**
+ * new: nothing there. unchanged: already what would be written. outdated: an older copy that
+ * nobody edited. differs: edited, or not from luma, so only --force replaces it.
+ */
+export type InstallState = 'new' | 'unchanged' | 'outdated' | 'differs';
+
+export interface ItemId {
+  type: ItemType;
+  name: string;
+}
 
 /** One place an item will be written. */
 export interface InstallPlan {
-  item: RegistryItem;
+  item: ItemId;
   /** Targets served by this copy. Several when they share a folder. */
   targets: string[];
   dest: string;
-  /** Rendered file for an agent; skills are copied as they are. */
-  content?: Buffer;
   state: InstallState;
+  /** Hash of the copy as it will be written. */
+  hash: string;
+  /** What to write; an agent's single file is under ''. Missing if nothing needs writing. */
+  files?: Map<string, SourceFile>;
+  /** Set when the file is a converted agent. */
+  converter?: number;
   warnings: string[];
 }
 
 /** An item that can't be installed for a target, and why. */
 export interface SkippedInstall {
-  item: RegistryItem;
+  item: ItemId;
   target: string;
   reason: string;
   hint?: string;
 }
 
-/** Works out what installing `items` for `targets` would do, without writing anything. */
+/** Hashes luma knows it wrote to a path. A copy with one of them was not edited. */
+export type KnownHashes = (dest: string) => (string | undefined)[];
+
+export type Rendered =
+  | {
+      ok: true;
+      files: Map<string, SourceFile>;
+      hash: string;
+      converter?: number;
+      warnings: string[];
+    }
+  | { ok: false; reason: string; hint?: string };
+
+/** What an item looks like for one target. */
+export function render(source: ItemSource, target: Target): Rendered {
+  if (source.item.type === 'skill') {
+    return { ok: true, files: source.files, hash: hashSource(source.files), warnings: [] };
+  }
+  const agent = agentSource(source);
+  const result = convertAgent(agent, target.agentFormat, target.id);
+  if (!result.ok) return result;
+  const files = new Map([['', { data: Buffer.from(result.content), executable: false }]]);
+  const converted = result.content !== agent.raw;
+  return {
+    ok: true,
+    files,
+    hash: hashSource(files),
+    ...(converted && { converter: CONVERTER_VERSION }),
+    warnings: result.warnings,
+  };
+}
+
+export async function stateOf(
+  dest: string,
+  hash: string,
+  known: (string | undefined)[],
+): Promise<InstallState> {
+  const current = await hashPath(dest);
+  if (current === undefined) return 'new';
+  if (current === hash) return 'unchanged';
+  return known.includes(current) ? 'outdated' : 'differs';
+}
+
+/** Works out what installing `sources` for `targets` would do, without writing anything. */
 export async function planInstalls(
-  items: RegistryItem[],
-  registryRoot: string,
+  sources: ItemSource[],
   targets: Target[],
   location: InstallLocation = {},
+  known: KnownHashes = () => [],
 ): Promise<{ plans: InstallPlan[]; skipped: SkippedInstall[] }> {
   const byDest = new Map<string, InstallPlan>();
   const skipped: SkippedInstall[] = [];
 
-  for (const item of new Set(items)) {
+  for (const source of sources) {
+    const item: ItemId = { type: source.item.type, name: source.item.name };
     if (item.type === 'agent' && location.to && targets.length > 1) {
       throw new LumaError(
         `--to needs a single target for agents, because each tool has its own format.`,
         `Pick one with --target: ${targets.map((t) => t.id).join(', ')}`,
       );
     }
-    const source = item.type === 'agent' ? await readAgent(item, registryRoot) : undefined;
 
     for (const target of targets) {
       const dest = destinationFor(item, target, location);
@@ -59,21 +117,15 @@ export async function planInstalls(
         skipped.push({ item, target: target.id, reason: `it has no folder set for ${item.type}s` });
         continue;
       }
-      let content: Buffer | undefined;
-      let warnings: string[] = [];
-      if (source) {
-        const result = convertAgent(source, target.agentFormat, target.id);
-        if (!result.ok) {
-          skipped.push({ item, target: target.id, reason: result.reason, hint: result.hint });
-          continue;
-        }
-        content = Buffer.from(result.content);
-        warnings = result.warnings;
+      const result = render(source, target);
+      if (!result.ok) {
+        skipped.push({ item, target: target.id, reason: result.reason, hint: result.hint });
+        continue;
       }
 
       const shared = byDest.get(dest);
       if (shared) {
-        const same = shared.item === item && (!content || shared.content?.equals(content));
+        const same = itemEquals(shared.item, item) && shared.hash === result.hash;
         if (!same) {
           throw new LumaError(
             `${shared.item.type} '${shared.item.name}' (${shared.targets.join(', ')}) and ${item.type} '${item.name}' (${target.id}) would both be written to ${dest}.`,
@@ -83,77 +135,40 @@ export async function planInstalls(
         shared.targets.push(target.id);
         continue;
       }
-      const state = await stateOf(item, registryRoot, dest, content);
-      byDest.set(dest, { item, targets: [target.id], dest, content, state, warnings });
+      const { files, hash, converter, warnings } = result;
+      const state = await stateOf(dest, hash, known(dest));
+      byDest.set(dest, {
+        item,
+        targets: [target.id],
+        dest,
+        state,
+        hash,
+        files,
+        ...(converter && { converter }),
+        warnings,
+      });
     }
   }
   return { plans: [...byDest.values()], skipped };
 }
 
-/** Writes the item to `plan.dest`, replacing whatever is there (stale files are removed). */
-export async function writeInstall(plan: InstallPlan, registryRoot: string): Promise<void> {
-  const { item, dest, content } = plan;
-  await rm(dest, { recursive: true, force: true });
-  if (content) {
-    await mkdir(path.dirname(dest), { recursive: true });
-    await writeFile(dest, content);
-    return;
-  }
-  for (const file of item.files) {
-    const out = path.join(dest, relativeToItem(item, file));
+/** Writes a copy to `plan.dest`, replacing whatever is there (stale files are removed). */
+export async function writeInstall(plan: InstallPlan): Promise<void> {
+  if (!plan.files) return;
+  await rm(plan.dest, { recursive: true, force: true });
+  for (const [rel, file] of plan.files) {
+    const out = path.join(plan.dest, rel);
     await mkdir(path.dirname(out), { recursive: true });
-    // copyFile keeps the file mode, so helper scripts stay executable.
-    await copyFile(path.join(registryRoot, file), out);
+    await writeFile(out, file.data, { mode: file.executable ? 0o777 : 0o666 });
   }
 }
 
-async function readAgent(item: RegistryItem, root: string): Promise<AgentSource> {
-  const raw = await readFile(path.join(root, item.path), 'utf8');
-  return { raw, frontmatter: item.frontmatter, body: matter(raw, {}).content };
-}
+export const itemEquals = (a: ItemId, b: ItemId): boolean => a.type === b.type && a.name === b.name;
 
-async function stateOf(
-  item: RegistryItem,
-  root: string,
-  dest: string,
-  content: Buffer | undefined,
-): Promise<InstallState> {
-  const info = await stat(dest).catch(() => undefined);
-  if (!info) return 'new';
-  if (content) {
-    const same = info.isFile() && (await readFile(dest)).equals(content);
-    return same ? 'unchanged' : 'differs';
-  }
-  if (!info.isDirectory()) return 'differs';
-  return sameFiles(await readFolder(dest), await readSource(item, root)) ? 'unchanged' : 'differs';
-}
+const hashSource = (files: Map<string, SourceFile>): string =>
+  hashFiles([...files].map(([p, f]) => [p, f.data]));
 
-type FileMap = Map<string, Buffer>;
-
-const relativeToItem = (item: RegistryItem, file: string): string =>
-  file.slice(item.path.length + 1);
-
-async function readSource(item: RegistryItem, root: string): Promise<FileMap> {
-  const map: FileMap = new Map();
-  for (const file of item.files) {
-    map.set(relativeToItem(item, file), await readFile(path.join(root, file)));
-  }
-  return map;
-}
-
-async function readFolder(dir: string): Promise<FileMap> {
-  const map: FileMap = new Map();
-  for (const rel of await fg('**/*', { cwd: dir, dot: true, onlyFiles: true })) {
-    map.set(rel, await readFile(path.join(dir, rel)));
-  }
-  return map;
-}
-
-function sameFiles(a: FileMap, b: FileMap): boolean {
-  if (a.size !== b.size) return false;
-  for (const [name, content] of a) {
-    const other = b.get(name);
-    if (!other || !content.equals(other)) return false;
-  }
-  return true;
+function agentSource(source: ItemSource): AgentSource {
+  const raw = [...source.files.values()][0]!.data.toString('utf8');
+  return { raw, frontmatter: source.item.frontmatter, body: matter(raw, {}).content };
 }

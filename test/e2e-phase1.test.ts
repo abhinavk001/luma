@@ -125,6 +125,9 @@ describe('Phase 1 end to end', () => {
     await sb.run('pull', 'code-review', '--to', 'custom');
     expect(await exists(ws('custom/code-review/SKILL.md'))).toBe(true);
 
+    await sb.run('remove', 'code-review');
+    expect(await exists(ws('custom'))).toBe(false);
+
     await sb.run('pull', 'code-review', '--global');
     expect(await exists(path.join(sb.home, '.claude/skills/code-review/SKILL.md'))).toBe(true);
 
@@ -137,16 +140,17 @@ describe('Phase 1 end to end', () => {
     expect(result.exitCode).toBe(0);
     const bob = await readFile(ws('.bob/agents/test-runner.md'), 'utf8');
     expect(bob).toContain('groups:\n  - execute\n  - read\n');
-    // Both folders exist now, so both tools are detected.
-    const detected = await sb.run('pull', 'code-review');
-    expect(detected.stdout).toContain('Tools found in this project: claude, bob');
-    expect(await exists(ws('.bob/skills/code-review/SKILL.md'))).toBe(true);
+    // Only this item: the project itself still uses claude.
+    expect(await readFile(ws('luma.yaml'), 'utf8')).toContain('targets: [claude, bob]');
+    await sb.run('pull', 'code-review');
+    expect(await exists(ws('.claude/skills/code-review/SKILL.md'))).toBe(true);
+    expect(await exists(ws('.bob/skills/code-review/SKILL.md'))).toBe(false);
   });
 
   it('writes nothing for a tool that cannot keep the limits', async () => {
     const result = await sb.run('pull', 'security-auditor', '--target', 'codex');
     expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("Skipped agent 'security-auditor' for codex");
+    expect(result.stderr).toContain("agent 'security-auditor' can't be installed for codex");
     expect(result.stderr).toContain('allowAllTools');
     expect(await exists(ws('.codex'))).toBe(false);
   });
@@ -155,12 +159,6 @@ describe('Phase 1 end to end', () => {
     const result = await sb.run('pull', 'code-review', '--target', 'nope');
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("Unknown target 'nope'");
-  });
-
-  it('explains that version pins come later', async () => {
-    const result = await sb.run('pull', 'pdf-extract@v1');
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain('Phase 2');
   });
 
   it('picks up new commits in the registry', async () => {

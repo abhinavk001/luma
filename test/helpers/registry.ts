@@ -14,6 +14,8 @@ export interface TempRegistry {
   root: string;
   /** Writes (or, with `null`, deletes) files in the registry, commits and pushes to `main`. */
   commit: (files: Record<string, string | null>, message?: string) => Promise<void>;
+  /** Runs git in the registry's work tree, e.g. to tag, and returns its output. */
+  git: (...args: string[]) => Promise<string>;
   cleanup: () => Promise<void>;
 }
 
@@ -54,6 +56,7 @@ export async function createTempRegistry(sourceDir = FIXTURE_REGISTRY): Promise<
       await run([...gitIdentity, 'commit', '-m', message]);
       await run(['push', bareDir, 'main']);
     },
+    git: async (...args) => String((await run([...gitIdentity, ...args])).stdout).trim(),
     cleanup: () => rm(root, { recursive: true, force: true }),
   };
 }

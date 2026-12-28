@@ -3,9 +3,9 @@
 A CLI that uses a Git repository as a shared registry of agent skills (`SKILL.md`) and
 agent definitions, so a team can pull them into workspaces and propose changes as pull requests.
 
-**Status:** Phases 1 and 1.5 done: configure a registry, browse it, and pull skills and agents
-for several agent tools.
-Lockfile/status/update (Phase 2) and push (Phase 3) are next. See [PLAN.md](PLAN.md).
+**Status:** Phases 1 and 2 done: configure a registry, browse it, install skills and agents for
+several agent tools, and keep them up to date. Pushing changes back (Phase 3) is next.
+See [PLAN.md](PLAN.md).
 
 ## Quick start
 
@@ -18,11 +18,48 @@ luma pull pdf-extract            # → .claude/skills/pdf-extract/
 luma pull agent/test-runner      # → .claude/agents/test-runner.md
 luma pull code-review --global   # → ~/.claude/skills/code-review/
 luma pull test-runner --target claude,bob   # one copy per tool
+luma pull code-review@v1.2.0     # stay on a tag, branch or commit
+luma status                      # outdated, modified or missing?
+luma diff pdf-extract            # local edits, and what changed in the registry
+luma update --all                # move to the latest versions
+luma remove pdf-extract
 luma doctor                      # check git, auth and cache
 ```
 
 Auth is whatever your `git` already uses (SSH keys, credential helpers, `gh auth login`).
 Add `--offline` (or set `LUMA_OFFLINE=1`) to use the cached copy without fetching.
+
+## Projects
+
+`luma pull` records what it installs in two files. Commit both:
+
+- `luma.yaml` lists what the project uses. You can edit it, then run `luma install`.
+- `luma.lock` has the exact commit and a hash of every copy, plus the registry's URL so a new teammate can
+  find it.
+
+```yaml
+registry: team
+targets: [claude, bob]
+commitFiles: true
+skills:
+  - pdf-extract
+  - code-review@v1.2.0
+  - name: report-writer
+    to: tools/skills # install somewhere else
+agents:
+  - name: test-runner
+    targets: [claude] # only for this tool
+```
+
+luma never overwrites or deletes a copy you edited unless you pass `--force`.
+
+`luma init` creates `luma.yaml` and asks whether to commit the installed files (the default) or
+gitignore them. With `commitFiles: false`, teammates run `luma install` after cloning, and
+`luma hooks add` makes that automatic after `git pull` and `git switch` in that clone. In CI, use
+`luma install --frozen`: it never changes the lock, and fails if it doesn't match `luma.yaml`. Use the same
+luma version there as in the project, because a new version may convert agents differently.
+
+`--global` pulls are tracked apart from projects; `status`, `diff`, `update` and `remove` take `--global` too.
 
 ## Agent tools
 
@@ -87,7 +124,7 @@ src/
   item/         skill/agent frontmatter schemas (zod)
   registry/     registry cache, scan and lookup
   targets/      agent tools: folders, selection and agent conversion
-  workspace/    installs (manifest and lockfile in Phase 2)
+  workspace/    luma.yaml, luma.lock, installs, .gitignore block and git hooks
   forge/        pull request creation           (Phase 3)
   util/         errors and helpers
 test/

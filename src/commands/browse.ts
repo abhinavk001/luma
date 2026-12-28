@@ -130,7 +130,7 @@ function printItems(reg: OpenedRegistry, items: RegistryItem[], opts: BrowseOpti
   );
 }
 
-export function reportProblems(reg: OpenedRegistry): void {
+export function reportProblems(reg: Pick<OpenedRegistry, 'problems'>): void {
   if (reg.problems.length === 0) return;
   const n = reg.problems.length;
   warn(`${n} invalid registry ${n === 1 ? 'entry was' : 'entries were'} skipped:`);

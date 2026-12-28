@@ -1,8 +1,14 @@
 import matter from 'gray-matter';
 import { parse as parseToml } from 'smol-toml';
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { agentFrontmatter } from '../src/item/schema.js';
-import { AGENT_FORMATS, type AgentFormat, convertAgent } from '../src/targets/index.js';
+import {
+  AGENT_FORMATS,
+  type AgentFormat,
+  convertAgent,
+  CONVERTER_VERSION,
+} from '../src/targets/index.js';
 
 const OTHERS = AGENT_FORMATS.filter((f) => f !== 'claude');
 
@@ -139,4 +145,18 @@ describe('convertAgent', () => {
     });
     expect(content).toContain('developer_instructions = """\nPath');
   });
+});
+
+it('has a new CONVERTER_VERSION whenever its output changes', () => {
+  const yaml = 'tools: Read, Grep\nmodel: inherit\nmaxTurns: 5';
+  const hash = createHash('sha256');
+  for (const format of AGENT_FORMATS) {
+    const extra =
+      format === 'codex' ? '\nmetadata: { targets: { codex: { allowAllTools: true } } }' : '';
+    const { result } = convert(format, yaml + extra);
+    hash.update(result.ok ? result.content : 'refused');
+  }
+  // If this fails, luma now writes different files from the same registry commit. If that is
+  // intended, raise CONVERTER_VERSION in src/targets/convert.ts and update both values here.
+  expect([CONVERTER_VERSION, hash.digest('hex').slice(0, 16)]).toEqual([1, 'fd18db86aed296f0']);
 });

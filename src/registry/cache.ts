@@ -31,10 +31,11 @@ async function exists(p: string): Promise<boolean> {
 /**
  * Makes sure the registry's cached clone exists and, unless offline, matches the remote branch.
  * The cache is read-only from luma's point of view: local changes in it are discarded.
+ * With `refresh: false`, an existing clone is used as it is.
  */
 export async function syncCache(
   registry: NamedRegistry,
-  opts: { offline?: boolean } = {},
+  opts: { offline?: boolean; refresh?: boolean } = {},
 ): Promise<CacheState> {
   const dir = registryCacheDir(registry.name);
   let hasCache = await exists(path.join(dir, '.git'));
@@ -65,7 +66,8 @@ export async function syncCache(
     return { dir, commit: await headCommit(dir), fetched: true };
   }
 
-  if (!opts.offline) {
+  const fetch = !opts.offline && opts.refresh !== false;
+  if (fetch) {
     const { branch } = registry;
     await git(
       [
@@ -80,7 +82,7 @@ export async function syncCache(
     await git(['reset', '--quiet', '--hard', `origin/${branch}`], { cwd: dir });
     await git(['clean', '-fdq'], { cwd: dir });
   }
-  return { dir, commit: await headCommit(dir), fetched: !opts.offline };
+  return { dir, commit: await headCommit(dir), fetched: fetch };
 }
 
 /** Partial + sparse clone into a temp dir, then rename, so a failed clone leaves no half-cache. */
@@ -91,6 +93,9 @@ async function cloneInto(registry: NamedRegistry, dir: string): Promise<void> {
     await git([
       'clone',
       '--quiet',
+      // Keep files as the registry has them, also on Windows.
+      '--config',
+      'core.autocrlf=false',
       '--filter=blob:none',
       '--sparse',
       '--single-branch',
