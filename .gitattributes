@@ -1,0 +1,2 @@
+# Check files out with LF on every OS: Prettier expects it, and Windows would use CRLF.
+* text=auto eol=lf

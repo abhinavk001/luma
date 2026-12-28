@@ -1,12 +1,12 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { execa } from 'execa';
 
 const CLI = path.resolve(import.meta.dirname, '../../src/cli.ts');
-// Absolute path, so it resolves even when the CLI runs in a temp dir without node_modules.
-const TSX = fileURLToPath(import.meta.resolve('tsx'));
+// Absolute, so it resolves even when the CLI runs in a temp dir without node_modules.
+// Kept as a file:// URL because `node --import` rejects Windows paths like `D:\...`.
+const TSX = import.meta.resolve('tsx');
 
 export interface CliResult {
   exitCode: number;
