@@ -209,17 +209,28 @@ luma show <name>                # frontmatter, file list, last commit, author
 
 luma init [--target x,y] [--commit | --gitignore] [--yes]   # create luma.yaml
 luma pull <name>[@ref] [--target x,y] [--to path] [--global] [--force]   # install + record in lock + manifest
-luma hooks add | remove         # run luma install automatically after git pull / switch
+luma hooks add | remove         # run luma install automatically after git pull / switch (this clone only)
 luma install [--frozen]         # install everything in luma.yaml; --frozen never changes the lock and fails if it doesn't match
-luma status                     # per item: up-to-date | outdated | locally-modified | missing
-luma diff <name>                # local vs locked vs remote HEAD
-luma update [name] [--all]      # move to latest, refuse to overwrite local edits without --force
-luma remove <name>
+luma status [--json]            # per copy: up to date | outdated | modified | missing | older than luma.lock
+luma diff <name>                # local edits since the locked version, and what changed in the registry
+luma update <names...> | --all [--force]   # move to latest; pinned items stay on their version
+luma remove <names...> [--force]           # delete the files and take the item out of luma.yaml
+                                # status, diff, update and remove also take --global
 
 luma new skill|agent <name>     # scaffold with valid frontmatter
 luma validate [path]            # lint frontmatter/naming (also used in registry CI)
 luma push <path> [--name n] [-m msg] [--draft]   # always opens a PR
 ```
+
+How these behave:
+
+- **Project root** is the nearest folder with a `luma.yaml`, up to the root of the git repository, so commands work from subfolders.
+- **The first `pull`** creates `luma.yaml` and saves the tools it used as the project's `targets`. After that, tool folders in the project are no longer detected.
+- **`pull --target` on an installed item** adds a tool to it. To take one away, edit its `targets` and run `luma install`.
+- **`install` uses the network only if a file is missing** and its commit is not in the cache. Editing `luma.yaml` never changes versions; only `pull` and `update` do.
+- **Taking an item out of `luma.yaml`** and running `install` deletes its files, except copies with local edits.
+- **An item counts as outdated only if its own files changed**, not on every registry commit.
+- **`update --all` skips items it can't update** (local edits, or a limit that can't be kept), updates the rest and exits with 1. `pull` and `install` check everything first and write nothing on a problem.
 
 ### `push` flow (the hard part)
 1. Validate the local item (`luma validate`).
@@ -260,7 +271,7 @@ Details:
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| **Supply-chain / prompt-injection risk.** Skills can contain scripts and instructions that agents follow. A malicious or careless push affects everyone. | High | PR-only pushes, CODEOWNERS, branch protection, CI validation, `luma pull` shows a diff before overwriting, optional "only install from commits on protected branch". Never auto-execute anything on pull. |
+| **Supply-chain / prompt-injection risk.** Skills can contain scripts and instructions that agents follow. A malicious or careless push affects everyone. | High | PR-only pushes, CODEOWNERS, branch protection, CI validation, `luma pull` refuses to overwrite edits and `luma diff` shows registry changes before an update, optional "only install from commits on protected branch". Never auto-execute anything on pull. |
 | Overwriting local edits | Medium | Content hash in lock, refuse without `--force`, `luma diff`. |
 | Drift: people pull once and never update | Medium | `luma status` in a pre-commit hook or CI, staleness warning on any command. |
 | Name collisions / renames | Low–Med | Unique-name CI check, `registry/name` qualifier, `luma validate` on rename. |
@@ -310,7 +321,7 @@ Each phase ends with something usable. Check boxes as you go.
 - [x] Cache: partial (`--filter=blob:none`) + sparse (`skills/`, `agents/`) clone into the cache dir, made in a temp dir and renamed so a failed clone leaves nothing behind. `fetch` + `reset --hard` on each use; `--offline` / `LUMA_OFFLINE=1` skips the fetch. A changed registry URL triggers a fresh clone.
 - [x] `src/registry/scan.ts`: zod schemas for skill and agent frontmatter, glob `skills/*/` and `agents/*.md`, parse with `gray-matter`. Invalid entries (no SKILL.md, bad YAML, name mismatch, not kebab-case) are skipped and reported, never fatal.
 - [x] `luma list [--type] [--tag] [--json]`, `luma search <words...>`, `luma show <name> [--json]`. Names can be qualified as `skill/x` or `agent/x` when both exist; typos get "Did you mean" suggestions.
-- [x] `luma pull <names...> [--to <dir>] [--global] [--force]`: checks every item first, refuses to overwrite local changes unless `--force`, removes stale files on replace, keeps scripts executable. `name@ref` gives a "Phase 2" error.
+- [x] `luma pull <names...> [--to <dir>] [--global] [--force]`: checks every item first, refuses to overwrite local changes unless `--force`, removes stale files on replace, keeps scripts executable. (`name@ref` came in Phase 2.)
 - [x] `luma doctor`: git version (≥ 2.27), config, access to each registry, cache state.
 - [x] **Tests** (vitest): unit tests for config, scan, name lookup and install; an end-to-end test that runs the CLI from source in a sandbox (own HOME, config and cache) against a temp bare repo. No network needed.
 - ✅ *Done when:* a teammate can configure the registry and pull a skill into `.claude/skills/`.
@@ -330,9 +341,13 @@ Each phase ends with something usable. Check boxes as you go.
 - [x] `luma install --frozen` for CI: install exactly what `luma.lock` says, and fail if it doesn't match `luma.yaml`.
 - [x] Write `luma.lock` on pull (commit SHA, plus target, path and hash for every installed copy; sha256 via `node:crypto`, with sorted paths and normalized line endings so Windows checkouts don't show false "modified").
 - [x] Add to `luma.yaml` on pull, and implement `luma install` from the manifest.
-- [x] `name@ref` resolution (tag/branch/sha → commit), using `git show <sha>:<path>` / `git archive` to extract at a given commit.
+- [x] `name@ref` resolution (tag/branch/sha → commit), by checking the item out of the cache into a temp folder with its own index. Found refs are kept in the cache under `refs/luma/` for `--offline`.
 - [x] `luma status`: compare local hash vs lock vs remote HEAD, for every installed copy.
 - [x] `luma diff`, `luma update`, `luma remove`.
+- [x] Record the registry's URL and branch in the lock, without credentials, and print the `registry add` command when it isn't configured.
+- [x] Track `--global` pulls in `global.lock`, and per-item `to` and `targets` in `luma.yaml`.
+- [x] Clear `GIT_DIR` and similar variables for every git command, so running inside a git hook can't point cache commands (`reset --hard`) at the user's repository.
+- [x] CI passes on macOS, Linux and Windows with Node 22 and 24.
 - ✅ *Done when:* `status` correctly reports outdated / modified / missing, and `update` never clobbers local edits silently.
 
 ### Phase 3: Authoring and push (3 days)
