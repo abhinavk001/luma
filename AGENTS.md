@@ -27,7 +27,7 @@ When you try commands by hand, work in a temporary folder and set `LUMA_CONFIG` 
 1. All of these must pass. CI runs them on Linux, macOS and Windows:
 
    ```bash
-   npm run typecheck && npm run lint && npm run format:check && npm run build && npm test
+   npm run typecheck && npm run lint && npm run format:check && npm run build && npm test && npm run docs:check
    ```
 
 2. Go through your whole diff and update the docs it affects, as described in [Documentation](#documentation).
@@ -59,6 +59,7 @@ Commands follow the same steps: `openWorkspace()` loads the project, a planning 
 | `src/config/`     | The user's global config                                                                                                                            |
 | `src/gitx/git.ts` | Runs the system git                                                                                                                                 |
 | `src/util/`       | `LumaError`, output and prompt helpers                                                                                                              |
+| `scripts/`        | Generates the command reference in `docs/`                                                                                                          |
 | `src/forge/`      | Opening pull requests (not built yet)                                                                                                               |
 
 ## Conventions
@@ -109,13 +110,14 @@ Two formats have traps. IBM Bob ignores lists written as `[read]` and then allow
 
 Docs are part of the change, not a later task: update them in the same commit or pull request as the code.
 
-| If you changed                                                            | Update                                                                |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| What users see or do: commands, options, file formats, defaults, messages | README.md, and the command's `--help` text                            |
-| The design, or how a command is meant to behave                           | PLAN.md §4 or §5                                                      |
-| Progress on a planned step                                                | Its checkbox in PLAN.md §8, and the status in README.md               |
-| A decision the developer made or changed                                  | PLAN.md §9, with the reason                                           |
-| Code structure, conventions, commands, or a promise to users              | This file, and the layout in README.md. Ask before changing a promise |
+| If you changed                                                  | Update                                                                   |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| What users see or do: options, file formats, defaults, messages | README.md, and the page in `docs/guide/` that covers it                  |
+| A command or its options                                        | Its `--help` text, then run `npm run docs:commands`                      |
+| The design, or how a command is meant to behave                 | PLAN.md §4 or §5                                                         |
+| Progress on a planned step                                      | Its checkbox in PLAN.md §8, and the status in README.md                  |
+| A decision the developer made or changed                        | PLAN.md §9, with the reason                                              |
+| Code structure, conventions, npm scripts, or a promise to users | This file, and README.md if it shows them. Ask before changing a promise |
 
 Refactoring, tests and fixes that bring the code back to what the docs say usually need no update.
 
@@ -126,7 +128,13 @@ Refactoring, tests and fixes that bring the code back to what the docs say usual
 - **Write for the reader.** README.md is mainly for people using luma, so explain how the code works here instead. AGENTS.md file loads in every agent session, so add only what most changes need, and keep it under 200 lines.
 - **Use Mermaid for diagrams**, so they can be reviewed and edited as text.
 
-A `docs/` folder, published with GitHub Pages, is planned but doesn't exist yet. It will have guides for users, registry maintainers and human developers. Don't create it as part of other work. Whoever adds it updates the table above.
+`docs/` is the VitePress site, published to <https://abhinavk001.github.io/luma/> from `main`:
+
+- `docs/reference/commands.md` is generated from the command definitions. Never edit it by hand.
+- Add new pages to the sidebar in `docs/.vitepress/config.ts`.
+- `npm run docs:dev` previews the site. `npm run docs:check` builds it, and fails on broken links between pages or an outdated command reference.
+- `overrides` in package.json gives VitePress a patched Vite, because VitePress 1 asks for Vite 5, whose dev server has a known security hole. Remove it when moving to VitePress 2.
+- More guides, and pages for registry maintainers and human developers, are planned in PLAN.md §8. Don't start them as part of other work.
 
 ## Working in this repository
 

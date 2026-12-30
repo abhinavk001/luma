@@ -7,6 +7,8 @@ agent definitions, so a team can pull them into workspaces and propose changes a
 several agent tools, and keep them up to date. Pushing changes back (Phase 3) is next.
 See [PLAN.md](PLAN.md).
 
+**Documentation:** <https://abhinavk001.github.io/luma/>
+
 ## Quick start
 
 ```bash
@@ -108,6 +110,7 @@ npm run dev -- --help     # run the CLI from source
 npm test                  # unit + integration tests (uses temp local git repos, no network)
 npm run build             # bundle to dist/cli.js
 npm run lint && npm run typecheck
+npm run docs:dev          # preview the documentation site
 ```
 
 Try the built CLI globally with `npm link`, then `luma --help`.
@@ -127,6 +130,8 @@ src/
   workspace/    luma.yaml, luma.lock, installs, .gitignore block and git hooks
   forge/        pull request creation           (Phase 3)
   util/         errors and helpers
+docs/           documentation site (VitePress)
+scripts/        generates the command reference
 test/
   fixtures/registry/   sample registry content
   helpers/             creates temp bare repos for integration tests

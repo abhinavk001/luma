@@ -9,6 +9,11 @@ import { registerManageCommands } from './manage.js';
 import { registerPullCommand } from './pull.js';
 import { registerRegistryCommands } from './registry.js';
 
+const planned = new WeakSet<Command>();
+
+/** True for commands that are in --help but not built yet. The generated docs leave them out. */
+export const isPlanned = (command: Command): boolean => planned.has(command);
+
 /** Registers every command from PLAN.md §5. Later phases are stubs until they land. */
 export function registerCommands(program: Command): void {
   // Phase 1
@@ -23,23 +28,19 @@ export function registerCommands(program: Command): void {
   registerManageCommands(program);
   registerHooksCommands(program);
 
-  const stub = (name: string, phase: string) => () => {
-    throw new NotImplementedError(name, phase);
+  const stub = (usage: string, phase: string): Command => {
+    const command = program.command(usage);
+    planned.add(command);
+    return command.action(() => {
+      throw new NotImplementedError(command.name(), phase);
+    });
   };
 
   // Phase 3
-  program
-    .command('new <type> <name>')
-    .description('Scaffold a new skill or agent')
-    .action(stub('new', 'Phase 3'));
-  program
-    .command('validate [path]')
-    .description('Validate skills and agents')
-    .action(stub('validate', 'Phase 3'));
-  program
-    .command('push <path>')
+  stub('new <type> <name>', 'Phase 3').description('Scaffold a new skill or agent');
+  stub('validate [path]', 'Phase 3').description('Validate skills and agents');
+  stub('push <path>', 'Phase 3')
     .description('Propose a skill or agent to the registry as a pull request')
     .option('-m, --message <msg>', 'commit message')
-    .option('--draft', 'open the PR as a draft')
-    .action(stub('push', 'Phase 3'));
+    .option('--draft', 'open the PR as a draft');
 }

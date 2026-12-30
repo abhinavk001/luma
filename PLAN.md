@@ -368,6 +368,14 @@ Each phase ends with something usable. Check boxes as you go.
 - [ ] README: quickstart, registry layout, security model.
 - [ ] Optional: `luma status --check` exit code for pre-commit/CI.
 
+### Documentation (alongside the other phases)
+- [x] `AGENTS.md` and `CLAUDE.md` for coding agents.
+- [x] Documentation site in `docs/` with starter pages, a command reference generated from the CLI, a GitHub Pages workflow and checks in CI.
+- [ ] User docs: guides for setting up and joining a project, updating, local edits, pinning, committing or gitignoring, hooks and CI; reference for `luma.yaml`, `luma.lock`, `config.yaml` and the supported tools; troubleshooting and the security model. Then shorten the README.
+- [ ] Docs for human developers: `CONTRIBUTING.md`, architecture diagrams, a guide to adding an agent tool, and decision records made from §9.
+- [ ] Docs for registry maintainers, together with Phase 3.
+- [ ] Install page for the packaged release, together with Phase 4.
+
 ### Phase 5: Extensions (later)
 - [ ] `luma migrate --gitignore`: move a project from committed to gitignored files **without deleting anyone's files**.
   - By default, files already in git stay tracked and only new installs are gitignored. Nobody loses files on pull, even without luma. Updates to the tracked items still show up as diffs.
@@ -403,3 +411,4 @@ Each phase ends with something usable. Check boxes as you go.
 | 9 | How are `--to` and one-off `--target` recorded? | Per-item `to` and `targets` in `luma.yaml`. |
 | 10 | Does an agent skipped for a tool fail the install? | **No.** It warns, and the skip is recorded in the lock. |
 | 11 | How does a new teammate find the registry? | The lock stores its URL and branch. luma prints the command to add it, and never adds it by itself. |
+| 12 | Where do the docs live? | In `docs/`, published with **VitePress on GitHub Pages**. Not in the wiki, where a pull request can't change code and docs together. |
